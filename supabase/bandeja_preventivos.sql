@@ -453,7 +453,7 @@ begin
     texto = coalesce(i.texto, o.texto),
     fecha_plan_anterior = case when i.fecha_plan is distinct from o.fecha_plan and o.fecha_plan is not null then o.fecha_plan else o.fecha_plan_anterior end,
     -- una reprogramada que vuelve con otra fecha plan se revisa de nuevo (el estado no se pisa)
-    volvio = o.volvio or (o.estado_confirmado = 'reprogramado' and o.fecha_plan is not null and i.fecha_plan is distinct from o.fecha_plan),
+    volvio = coalesce(o.volvio, false) or coalesce(o.estado_confirmado = 'reprogramado' and o.fecha_plan is not null and i.fecha_plan is distinct from o.fecha_plan, false), -- fix NULL 30/11/2026
     fecha_plan = coalesce(i.fecha_plan, o.fecha_plan),
     ultima_carga = now(),
     en_ultimo_ip30 = true

@@ -1,0 +1,11 @@
+-- 30/11/2026 — Fix ip30_subir: "null value in column volvio violates not-null constraint"
+-- Causa: con estado_confirmado NULL y fecha plan distinta, (NULL = 'reprogramado') da NULL
+-- y false OR NULL = NULL. Se envuelve en coalesce(..., false). La regla de negocio no cambia.
+-- Aplicado en Supabase como migración ip30_subir_volvio_null_fix.
+-- Línea cambiada dentro de public.ip30_subir(jsonb, text):
+--
+--   volvio = coalesce(o.volvio, false) or coalesce(
+--     o.estado_confirmado = 'reprogramado' and o.fecha_plan is not null
+--     and i.fecha_plan is distinct from o.fecha_plan, false),
+--
+-- (el resto de la función queda igual que en bandeja_preventivos.sql)

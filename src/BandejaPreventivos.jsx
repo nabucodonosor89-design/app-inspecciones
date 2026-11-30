@@ -7,6 +7,7 @@ import {
 } from './bandejaPreventivos/logica'
 import RevisarOrdenModal from './bandejaPreventivos/RevisarOrdenModal.jsx'
 import Insumos from './bandejaPreventivos/Insumos.jsx'
+import AgregarOrden from './bandejaPreventivos/AgregarOrden.jsx'
 
 // ============================================================
 // BANDEJA DE PREVENTIVOS (IP30) — reemplaza a "Completar órdenes IP30"
@@ -121,6 +122,7 @@ function CeldaOrden({ r }) {
       {r.volvio && <span style={{ ...s.badge, background: C.violetaBg, color: C.violeta }}>volvió{r.fecha_plan_anterior ? ` (antes ${fechaCorta(r.fecha_plan_anterior)})` : ''}</span>}
       {r.sugerencia_cambio && <span style={{ ...s.badge, background: C.ambarBg, color: C.ambar }}>la sugerencia cambió</span>}
       {r.falta_cierre_tecnico && <span style={{ ...s.badge, background: C.rojoBg, color: C.rojo }}>falta cierre técnico</span>}
+      {r.origen === 'manual' && <span style={{ ...s.badge, background: '#f3f4f6', color: C.gris }} title="Cargada a mano en la bandeja (no vino en un IP30)">carga manual</span>}
       {r.salio_sin_cierre && <span style={{ ...s.badge, background: C.rojoBg, color: C.rojo }}>salió del IP30 sin cierre</span>}
       <BadgesReservas res={r.reservas} />
     </>
@@ -224,6 +226,7 @@ export default function BandejaPreventivos({ onVolver }) {
   const [subiendo, setSubiendo] = useState(false)
   const [sync, setSync] = useState(null)
   const [obraLista, setObraLista] = useState('')
+  const [agregando, setAgregando] = useState(false)
   const inputRef = useRef(null)
 
   const cargar = useCallback(async () => {
@@ -390,6 +393,7 @@ export default function BandejaPreventivos({ onVolver }) {
           </div>
           <input ref={inputRef} type="file" accept=".xlsx,.xlsm,.xls" hidden onChange={(e) => elegirArchivo(e.target.files[0])} />
           <button style={s.primario} onClick={() => inputRef.current?.click()}>⬆ Subir IP30</button>
+          <button style={s.boton} onClick={() => setAgregando(true)} disabled={agregando}>+ Agregar orden</button>
           <button style={{ ...s.boton, color: C.azul, fontWeight: 600 }} onClick={cargar} disabled={cargando}>{cargando ? 'Cargando…' : '↻'}</button>
         </div>
 
@@ -418,6 +422,11 @@ export default function BandejaPreventivos({ onVolver }) {
               <button style={s.boton} onClick={() => setSubida(null)}>Cancelar</button>
             </div>
           </div>
+        )}
+
+        {agregando && (
+          <AgregarOrden onCerrar={() => setAgregando(false)}
+            onAgregada={async (nro) => { setAgregando(false); setPestana('todas'); setBusqueda(String(nro)); await cargar() }} />
         )}
 
         {/* Listas para enviar */}
