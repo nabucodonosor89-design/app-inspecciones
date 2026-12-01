@@ -4,6 +4,7 @@ import { toast, confirmar } from '../utils/ui'
 import { hoyISO, FECHA_MIN_MTTO, errorFechaMantenimiento, avisoFechaVieja } from '../utils/fechaMantenimiento'
 import { ESTADO_TXT, textoRitmo } from './logica'
 import SeccionReservas from './SeccionReservas.jsx'
+import FechaInput from '../components/FechaInput.jsx'
 
 // ============================================================
 // Revisar una orden de la bandeja: estado confirmado (+ nueva fecha si se reprograma), notas,
@@ -123,7 +124,7 @@ export default function RevisarOrdenModal({ fila, estadoInicial, onCerrar, onGua
         {estado === 'reprogramado' && (
           <>
             <label style={{ ...st.label, color: nuevaFecha ? '#6b7280' : '#b91c1c' }}>Nueva fecha (la que se pone en SAP)</label>
-            <input type="date" style={st.input} value={nuevaFecha} min={hoyISO()} onChange={(e) => setNuevaFecha(e.target.value)} />
+            <FechaInput style={st.input} value={nuevaFecha} min={hoyISO()} onChange={setNuevaFecha} ariaLabel="Nueva fecha" />
             {fila.fecha_propuesta && (
               <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>
                 Propuesta: <b style={{ color: '#1d4ed8' }}>{fila.fecha_propuesta.split('-').reverse().join('/')}</b> · {textoRitmo(fila)}
@@ -150,7 +151,7 @@ export default function RevisarOrdenModal({ fila, estadoInicial, onCerrar, onGua
               </div>
               <div>
                 <label style={st.label}>Fecha</label>
-                <input type="date" style={st.input} value={fecha} min={FECHA_MIN_MTTO} max={hoyISO()} onChange={(e) => setFecha(e.target.value)} />
+                <FechaInput style={st.input} value={fecha} min={FECHA_MIN_MTTO} max={hoyISO()} onChange={setFecha} ariaLabel="Fecha del mantenimiento" />
               </div>
             </div>
           </div>

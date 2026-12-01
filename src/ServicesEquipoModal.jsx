@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { supabase } from './lib/supabase'
 import { toast, confirmar } from './utils/ui'
 import { hoyISO, FECHA_MIN_MTTO, errorFechaMantenimiento, avisoFechaVieja } from './utils/fechaMantenimiento'
+import FechaInput from './components/FechaInput.jsx'
 
 // ============================================================
 // Mantenimientos de un equipo (Gestión de Equipos) — solo usuarios con ve_completar_ordenes
@@ -153,7 +154,7 @@ export default function ServicesEquipoModal({ equipo, onCerrar }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.6rem' }}>
             <label style={{ fontSize: '0.8rem', color: '#374151' }}>
               Fecha del mantenimiento
-              <input type="date" min={FECHA_MIN_MTTO} max={hoyISO()} value={fecha} onChange={(e) => setFecha(e.target.value)} style={input} />
+              <div><FechaInput min={FECHA_MIN_MTTO} max={hoyISO()} value={fecha} onChange={setFecha} style={input} ariaLabel="Fecha del mantenimiento" /></div>
             </label>
             <label style={{ fontSize: '0.8rem', color: '#374151' }}>
               Contador (hs o km)

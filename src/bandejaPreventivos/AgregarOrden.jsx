@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { toast } from '../utils/ui'
+import FechaInput from '../components/FechaInput.jsx'
 
 // ============================================================
 // Bandeja de preventivos — «+ Agregar orden» (carga manual, 30/11/2026)
@@ -83,7 +84,7 @@ export default function AgregarOrden({ onCerrar, onAgregada }) {
           <datalist id="agregar-orden-equipos">{equipos.map((e) => <option key={e} value={e} />)}</datalist>
         </label>
         <label style={st.campo}>Fecha plan
-          <input style={st.input} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+          <FechaInput style={st.input} value={fecha} onChange={setFecha} ariaLabel="Fecha plan" />
         </label>
         <label style={{ ...st.campo, flex: '1 1 220px' }}>Texto (opcional — si está en SAP se toma de ahí)
           <input style={st.input} value={texto} onChange={(e) => setTexto(e.target.value)} />

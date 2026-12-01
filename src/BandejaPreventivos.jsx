@@ -8,6 +8,8 @@ import {
 import RevisarOrdenModal from './bandejaPreventivos/RevisarOrdenModal.jsx'
 import Insumos from './bandejaPreventivos/Insumos.jsx'
 import AgregarOrden from './bandejaPreventivos/AgregarOrden.jsx'
+import LecturaManualModal from './bandejaPreventivos/LecturaManualModal.jsx'
+import ServicesEquipoModal from './ServicesEquipoModal.jsx'
 
 // ============================================================
 // BANDEJA DE PREVENTIVOS (IP30) — reemplaza a "Completar órdenes IP30"
@@ -74,14 +76,19 @@ async function rpcTodo(nombre) {
 }
 
 // ---------- celdas ----------
-function ChipJ({ r }) {
+const btnMini = { border: `1px solid ${C.borde}`, background: 'white', borderRadius: 6, padding: '0 5px', cursor: 'pointer', fontSize: 12, marginLeft: 4, lineHeight: '18px' }
+
+function ChipJ({ r, onLectura }) {
   const c = colorJ(r)
   const u = r.unidad === 'km' ? 'km' : 'h'
-  if (r.j == null) return <span style={{ color: C.gris, fontSize: 12 }}>{r.motivo === 'revisar contador' ? 'revisar contador' : 'sin dato'}</span>
+  const lapiz = onLectura && <button style={btnMini} onClick={onLectura} title="Cargar una lectura más nueva a mano (parte diario)">✏️</button>
+  if (r.j == null) return <span style={{ color: C.gris, fontSize: 12 }}>{r.motivo === 'revisar contador' ? 'revisar contador' : 'sin dato'}{lapiz}</span>
   return (
     <>
-      <span style={{ ...s.chip, ...COLOR[c] }}>{Number(r.j) < 0 ? `pasado ${num(-r.j, 1)} ${u}` : `falta ${num(r.j, 1)} ${u}`}</span>
-      <div style={s.sub}>{r.j_fuente} · {num(r.lectura, 1)} al {fechaCorta(r.lectura_fecha)}</div>
+      <span style={{ ...s.chip, ...COLOR[c] }}>{Number(r.j) < 0 ? `pasado ${num(-r.j, 1)} ${u}` : `falta ${num(r.j, 1)} ${u}`}</span>{lapiz}
+      <div style={s.sub}>
+        {r.j_fuente === 'manual' ? <b style={{ color: C.violeta }}>manual</b> : r.j_fuente} · {num(r.lectura, 1)} al {fechaCorta(r.lectura_fecha)}
+      </div>
     </>
   )
 }
@@ -103,11 +110,12 @@ function CeldaProximo({ r, onEditar }) {
   )
 }
 
-function CeldaUltimo({ r }) {
-  if (!r.srv_fecha) return <span style={{ color: C.gris, fontSize: 12 }}>sin dato</span>
+function CeldaUltimo({ r, onMantenimiento }) {
+  const llave = onMantenimiento && <button style={btnMini} onClick={onMantenimiento} title="Cargar o corregir el último mantenimiento del equipo">🔧</button>
+  if (!r.srv_fecha) return <span style={{ color: C.gris, fontSize: 12 }}>sin dato{llave}</span>
   return (
     <>
-      <div>{r.srv_contador_estado === 'pendiente' ? <span style={{ color: C.ambar }}>falta contador</span> : num(r.srv_contador, 1)} · {fechaCorta(r.srv_fecha)}</div>
+      <div>{r.srv_contador_estado === 'pendiente' ? <span style={{ color: C.ambar }}>falta contador</span> : num(r.srv_contador, 1)} · {fechaCorta(r.srv_fecha)}{llave}</div>
       {r.srv_contador_estado === 'estimado' && <div style={{ ...s.sub, color: C.ambar }}>estimado</div>}
     </>
   )
@@ -227,6 +235,8 @@ export default function BandejaPreventivos({ onVolver }) {
   const [sync, setSync] = useState(null)
   const [obraLista, setObraLista] = useState('')
   const [agregando, setAgregando] = useState(false)
+  const [equipoMant, setEquipoMant] = useState(null)   // equipo de la app para la ventana 🔧 Mantenimiento
+  const [lecturaFila, setLecturaFila] = useState(null) // fila para la ventana ✏️ lectura manual
   const inputRef = useRef(null)
 
   const cargar = useCallback(async () => {
@@ -362,6 +372,18 @@ export default function BandejaPreventivos({ onVolver }) {
     setSync(data)
   }
 
+  // La bandeja trae el ID técnico; la ventana de mantenimientos necesita el equipo de Gestión de Equipos
+  async function abrirMantenimiento(r) {
+    const { data, error } = await supabase.from('equipos')
+      .select('id, numero_identificacion, denominacion')
+      .ilike('numero_identificacion', r.equipo)
+      .order('activo', { ascending: false })
+      .limit(1)
+    if (error) { toast('❌ ' + error.message, 'error'); return }
+    if (!data?.length) { toast(`⚠️ ${r.equipo} no está dado de alta en Gestión de Equipos`, 'advertencia'); return }
+    setEquipoMant(data[0])
+  }
+
   function abrirPorOrden(orden, estadoInicial) {
     const f = filas.find((r) => r.orden === orden)
     if (!f) { toast(`⚠️ La orden ${orden} no está en la bandeja`, 'advertencia'); return }
@@ -377,6 +399,8 @@ export default function BandejaPreventivos({ onVolver }) {
         <RevisarOrdenModal fila={modal.fila} estadoInicial={modal.estadoInicial}
           onCerrar={() => setModal(null)} onGuardado={() => { setModal(null); cargar() }} />
       )}
+      {equipoMant && <ServicesEquipoModal equipo={equipoMant} onCerrar={() => { setEquipoMant(null); cargar() }} />}
+      {lecturaFila && <LecturaManualModal fila={lecturaFila} onCerrar={(cambio) => { setLecturaFila(null); if (cambio) cargar() }} />}
       <div style={s.wrap}>
         <div style={s.header}>
           <button style={s.boton} onClick={onVolver} aria-label="Volver">←</button>
@@ -517,9 +541,9 @@ export default function BandejaPreventivos({ onVolver }) {
                       {r.lejana && <div><span style={{ ...s.badge, background: C.azulBg, color: C.azul }}>obra lejana</span></div>}
                       {r.ubicacion_sin_config && <div><span style={{ ...s.badge, background: C.ambarBg, color: C.ambar }} title="La ubicación no está en la lista de ubicaciones del planificador: se usa el umbral de obra cercana">ubicación sin configurar</span></div>}
                     </td>
-                    <td style={s.td}><CeldaUltimo r={r} /></td>
+                    <td style={s.td}><CeldaUltimo r={r} onMantenimiento={() => abrirMantenimiento(r)} /></td>
                     <td style={s.td}><CeldaProximo r={r} onEditar={() => setModal({ fila: r })} /></td>
-                    <td style={s.td}><ChipJ r={r} /></td>
+                    <td style={s.td}><ChipJ r={r} onLectura={() => setLecturaFila(r)} /></td>
                     <td style={s.td}>
                       {r.estado_sugerido ? <span style={{ ...s.chip, ...COLOR_ESTADO[r.estado_sugerido], fontWeight: 600 }}>{ESTADO_TXT[r.estado_sugerido]}</span> : <span style={{ color: C.gris, fontSize: 12 }}>—</span>}
                       <div style={s.sub}>{r.motivo}</div>
