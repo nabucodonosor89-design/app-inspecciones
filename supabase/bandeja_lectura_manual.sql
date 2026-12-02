@@ -36,7 +36,7 @@ declare
   v_eq text := nullif(upper(trim(p_equipo)), '');
   v_hoy date := (now() at time zone 'America/Asuncion')::date;
   b record;
-  v_auto numeric; v_auto_fecha date;
+  v_pd numeric; v_pd_fecha date;
   v_id bigint;
 begin
   if not puede_completar_ordenes() then raise exception 'Sin permiso'; end if;
@@ -58,12 +58,12 @@ begin
     if b.srv_contador is not null and coalesce(b.periodo_unidad, p_unidad) = p_unidad and p_valor < b.srv_contador then
       raise exception 'La lectura (%) es menor que el contador del último mantenimiento (%)', p_valor, b.srv_contador;
     end if;
-    -- el contador no baja: no puede ser menor que una lectura automática anterior
-    if p_unidad = 'h' then v_auto := b.lect_h; v_auto_fecha := b.lect_h_fecha;
-    else v_auto := b.lect_km; v_auto_fecha := b.lect_km_fecha; end if;
-    if v_auto is not null and v_auto_fecha is not null and p_fecha >= v_auto_fecha and p_valor < v_auto then
-      raise exception 'La lectura (%) es menor que la del % (%): el contador no puede bajar',
-        p_valor, to_char(v_auto_fecha, 'DD/MM/YYYY'), v_auto;
+    -- el contador no baja: se compara SOLO con el último parte diario válido (no con la carga de combustible) — 02/12/2026
+    if p_unidad = 'h' then v_pd := b.pd_h; v_pd_fecha := b.pd_h_fecha;
+    else v_pd := b.pd_km; v_pd_fecha := b.pd_km_fecha; end if;
+    if v_pd is not null and v_pd_fecha is not null and p_fecha >= v_pd_fecha and p_valor < v_pd then
+      raise exception 'La lectura (%) es menor que la del último parte diario del % (%): el contador no puede bajar',
+        p_valor, to_char(v_pd_fecha, 'DD/MM/YYYY'), v_pd;
     end if;
   end if;
 
