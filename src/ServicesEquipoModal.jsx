@@ -3,6 +3,7 @@ import { supabase } from './lib/supabase'
 import { toast, confirmar } from './utils/ui'
 import { hoyISO, FECHA_MIN_MTTO, errorFechaMantenimiento, avisoFechaVieja } from './utils/fechaMantenimiento'
 import FechaInput from './components/FechaInput.jsx'
+import NuevoContador from './mantenimiento/NuevoContador.jsx'
 
 // ============================================================
 // Mantenimientos de un equipo (Gestión de Equipos) — solo usuarios con ve_completar_ordenes
@@ -27,6 +28,7 @@ export default function ServicesEquipoModal({ equipo, onCerrar }) {
   const [perValor, setPerValor] = useState('')
   const [perUnidad, setPerUnidad] = useState('h')
   const [guardandoPer, setGuardandoPer] = useState(false)
+  const [cambiosCont, setCambiosCont] = useState([]) // cambios de contador vigentes (NuevoContador)
 
   const aplicar = useCallback(({ data, error }) => {
     if (error) toast('❌ Error al cargar mantenimientos: ' + error.message, 'error')
@@ -83,7 +85,9 @@ export default function ServicesEquipoModal({ equipo, onCerrar }) {
     const c = Number(contador)
     // Contador menor que el de un mantenimiento anterior (más viejo): puede ser error de tipeo o cambio de horómetro
     const anterior = lista.find((s) => s.fecha <= fecha && s.contador != null)
-    if (anterior && c < Number(anterior.contador)) {
+    // si entre ese mantenimiento y este hubo un cambio de contador registrado, que sea menor es lo esperable
+    const huboCambio = anterior && cambiosCont.some((x) => x.fecha > anterior.fecha && x.fecha <= fecha)
+    if (anterior && !huboCambio && c < Number(anterior.contador)) {
       const ok = await confirmar(`El contador (${num(c)}) es menor que el del mantenimiento del ${fechaCorta(anterior.fecha)} (${num(anterior.contador)}). ¿Lo guardo igual? (por ejemplo, si cambiaron el horómetro)`)
       if (!ok) return
     }
@@ -169,13 +173,21 @@ export default function ServicesEquipoModal({ equipo, onCerrar }) {
           </button>
         </div>
 
+        <NuevoContador equipo={equipo.numero_identificacion} unidadDefault={periodo?.unidad || 'h'} onCambios={setCambiosCont} />
+
         <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '0.5rem' }}>Historial</div>
         {cargando ? <p style={{ color: '#6b7280' }}>Cargando…</p> : !lista.length ? (
           <p style={{ color: '#6b7280', fontSize: '0.9rem' }}>Todavía no hay mantenimientos registrados para este equipo.</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
             {lista.map((s, i) => (
-              <div key={s.id} style={{ border: `1px solid ${i === 0 ? '#c4b5fd' : '#e5e7eb'}`, background: i === 0 ? '#faf5ff' : 'white', borderRadius: '8px', padding: '0.6rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+              <div key={s.id} style={{ display: 'contents' }}>
+              {cambiosCont.filter((x) => x.fecha > s.fecha && (i === 0 || x.fecha <= lista[i - 1].fecha)).map((x) => (
+                <div key={`c${x.id}`} style={{ fontSize: '0.75rem', color: '#075985', borderTop: '2px dashed #7dd3fc', paddingTop: 4 }}>
+                  ⟲ Cambio de contador el {fechaCorta(x.fecha)} (de {num(x.valor_final_viejo)} a {num(x.valor_nuevo)} {x.unidad})
+                </div>
+              ))}
+              <div style={{ border: `1px solid ${i === 0 ? '#c4b5fd' : '#e5e7eb'}`, background: i === 0 ? '#faf5ff' : 'white', borderRadius: '8px', padding: '0.6rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
                 <div>
                   <div>{s.contador == null ? <b style={{ color: '#b45309' }}>falta contador</b> : <b>{num(s.contador)}</b>}{s.contador_estado === 'estimado' ? <span style={{ fontSize: '0.7rem', color: '#b45309' }}> (estimado)</span> : null} · {fechaCorta(s.fecha)} {i === 0 && <span style={{ fontSize: '0.7rem', background: '#7c3aed', color: 'white', borderRadius: '10px', padding: '1px 7px', marginLeft: 4 }}>vigente</span>}</div>
                   <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>
@@ -187,6 +199,7 @@ export default function ServicesEquipoModal({ equipo, onCerrar }) {
                     Anular
                   </button>
                 )}
+              </div>
               </div>
             ))}
           </div>

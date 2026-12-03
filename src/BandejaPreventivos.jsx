@@ -87,7 +87,7 @@ function ChipJ({ r, onLectura }) {
     <>
       <span style={{ ...s.chip, ...COLOR[c] }}>{Number(r.j) < 0 ? `pasado ${num(-r.j, 1)} ${u}` : `falta ${num(r.j, 1)} ${u}`}</span>{lapiz}
       <div style={s.sub}>
-        {r.j_fuente === 'manual' ? <b style={{ color: C.violeta }}>manual</b> : r.j_fuente} · {num(r.lectura, 1)} al {fechaCorta(r.lectura_fecha)}
+        {r.j_fuente === 'manual' ? <b style={{ color: C.violeta }}>manual</b> : r.j_fuente === 'combustible' ? 'combustible (desde mtto)' : r.j_fuente} · {num(r.lectura, 1)} al {fechaCorta(r.lectura_fecha)}
       </div>
     </>
   )
@@ -110,11 +110,22 @@ function CeldaProximo({ r, onEditar }) {
   )
 }
 
-function CeldaUltimo({ r, onMantenimiento }) {
+function CeldaUltimo({ r, onMantenimiento, est }) {
   const llave = onMantenimiento && <button style={btnMini} onClick={onMantenimiento} title="Cargar o corregir el último mantenimiento del equipo">🔧</button>
-  if (!r.srv_fecha) return <span style={{ color: C.gris, fontSize: 12 }}>sin dato{llave}</span>
+  // Nuevo contador: salto sin registrar en los partes / cambio ya registrado
+  const aviso = est && (
+    <>
+      {est.sugerido_fecha && (
+        <div><button onClick={onMantenimiento} title={`Los partes muestran un salto hacia atrás el ${fechaCorta(est.sugerido_fecha)}. Abrí 🔧 para confirmarlo.`}
+          style={{ ...s.badge, border: 'none', background: C.ambarBg, color: C.ambar, cursor: 'pointer' }}>¿cambio de contador?</button></div>
+      )}
+      {est.ultimo_cambio && <div style={{ ...s.sub, color: '#075985' }}>contador cambiado el {fechaCorta(est.ultimo_cambio)}</div>}
+    </>
+  )
+  if (!r.srv_fecha) return <span style={{ color: C.gris, fontSize: 12 }}>sin dato{llave}{aviso}</span>
   return (
     <>
+      {aviso}
       <div>{r.srv_contador_estado === 'pendiente' ? <span style={{ color: C.ambar }}>falta contador</span> : num(r.srv_contador, 1)} · {fechaCorta(r.srv_fecha)}{llave}</div>
       {r.srv_contador_estado === 'estimado' && <div style={{ ...s.sub, color: C.ambar }}>estimado</div>}
     </>
@@ -237,6 +248,7 @@ export default function BandejaPreventivos({ onVolver }) {
   const [agregando, setAgregando] = useState(false)
   const [equipoMant, setEquipoMant] = useState(null)   // equipo de la app para la ventana 🔧 Mantenimiento
   const [lecturaFila, setLecturaFila] = useState(null) // fila para la ventana ✏️ lectura manual
+  const [contEstado, setContEstado] = useState(new Map()) // nuevo contador: cambios registrados / saltos sugeridos por equipo
   const inputRef = useRef(null)
 
   const cargar = useCallback(async () => {
@@ -251,6 +263,11 @@ export default function BandejaPreventivos({ onVolver }) {
         rpcTodo('ip30_reservas_resumen').catch((e) => { console.error(e); toast('⚠️ No se pudieron leer las reservas: ' + e.message, 'error'); return [] }),
       ])
       if (f.error) throw f.error
+      // Nuevo contador (supabase/nuevo_contador_1_base.sql). Si falla, la bandeja funciona igual.
+      supabase.rpc('contador_estado_equipos').then(({ data, error }) => {
+        if (error) { console.error(error); return }
+        setContEstado(new Map((data || []).map((x) => [x.equipo, x])))
+      })
       const porOrden = new Map(prop.map((p) => [p.orden, p]))
       const resPorOrden = new Map(res.map((x) => [x.orden, x]))
       setFilas(rows.map((r) => {
@@ -541,7 +558,7 @@ export default function BandejaPreventivos({ onVolver }) {
                       {r.lejana && <div><span style={{ ...s.badge, background: C.azulBg, color: C.azul }}>obra lejana</span></div>}
                       {r.ubicacion_sin_config && <div><span style={{ ...s.badge, background: C.ambarBg, color: C.ambar }} title="La ubicación no está en la lista de ubicaciones del planificador: se usa el umbral de obra cercana">ubicación sin configurar</span></div>}
                     </td>
-                    <td style={s.td}><CeldaUltimo r={r} onMantenimiento={() => abrirMantenimiento(r)} /></td>
+                    <td style={s.td}><CeldaUltimo r={r} est={contEstado.get(r.equipo)} onMantenimiento={() => abrirMantenimiento(r)} /></td>
                     <td style={s.td}><CeldaProximo r={r} onEditar={() => setModal({ fila: r })} /></td>
                     <td style={s.td}><ChipJ r={r} onLectura={() => setLecturaFila(r)} /></td>
                     <td style={s.td}>

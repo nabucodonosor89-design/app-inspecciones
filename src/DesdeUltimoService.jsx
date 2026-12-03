@@ -71,7 +71,7 @@ function proximo(r) {
   const p = Number(r.periodo)
   const fuentes = []
   const cargaAnterior = r.carga_fecha && r.carga_fecha < r.service_fecha
-  if (r.por_contador != null && !cargaAnterior && Number(r.por_contador) >= 0) fuentes.push({ fuente: 'contador', falta: p - Number(r.por_contador), cuenta: true })
+  if (r.por_contador != null && !cargaAnterior && Number(r.por_contador) >= 0) fuentes.push({ fuente: 'combustible', falta: p - Number(r.por_contador), cuenta: true })
   if (r.tiene_rastreo && r.rastreo_horas != null) {
     const usado = r.periodo_unidad === 'km' ? Number(r.rastreo_km || 0) : Number(r.rastreo_horas || 0) + Number(r.rastreo_ralenti || 0)
     fuentes.push({ fuente: 'rastreo', falta: p - usado, cuenta: r.rastreo_completo !== false })
@@ -127,6 +127,22 @@ function CeldaService({ r }) {
   )
 }
 
+// Nuevo contador: chip si los partes muestran un salto sin registrar; texto si ya hay un cambio registrado
+function AvisoContador({ est, onAbrir }) {
+  if (!est) return null
+  return (
+    <>
+      {est.sugerido_fecha && (
+        <button onClick={onAbrir} title={`Los partes muestran un salto hacia atrás el ${fechaCorta(est.sugerido_fecha)}. Abrí 🔧 para confirmarlo.`}
+          style={{ border: 'none', background: C.ambarBg, color: C.ambar, borderRadius: 6, padding: '1px 6px', fontSize: 11, fontWeight: 600, cursor: 'pointer', marginTop: 3 }}>
+          ¿cambio de contador?
+        </button>
+      )}
+      {est.ultimo_cambio && <div style={{ ...s.sub, color: '#075985' }}>contador cambiado el {fechaCorta(est.ultimo_cambio)}</div>}
+    </>
+  )
+}
+
 function CeldaContador({ r }) {
   if (r.service_contador_estado === 'pendiente') return <span style={{ color: C.ambar }}>falta contador</span>
   if (r.carga_lectura == null) return <span style={{ color: C.gris }}>sin carga con contador</span>
@@ -139,6 +155,7 @@ function CeldaContador({ r }) {
       )}
       <div style={s.sub}>última carga {fechaCorta(r.carga_fecha)}: {num(r.carga_lectura, 1)}</div>
       {anterior && <div style={{ ...s.sub, color: C.ambar }}>la carga es anterior al mantenimiento</div>}
+      {r.por_contador == null && !anterior && r.service_fecha && <div style={{ ...s.sub, color: C.ambar }}>sin carga cerca del mantenimiento</div>}
       {negativo && !anterior && <div style={{ ...s.sub, color: C.rojo }}>menor que el contador del mantenimiento: revisar</div>}
     </>
   )
@@ -189,6 +206,7 @@ export default function DesdeUltimoService({ onVolver }) {
   const [dato, setDato] = useState('todos') // todos | con | prox | sin | sinper | pend
   const [equipoModal, setEquipoModal] = useState(null) // equipo de la app (tabla equipos) para cargar mantenimiento/período
   const [abriendo, setAbriendo] = useState('')
+  const [contEstado, setContEstado] = useState(new Map()) // cambios de contador registrados / sugeridos por equipo
 
   const cargar = useCallback(async () => {
     setCargando(true)
@@ -202,6 +220,11 @@ export default function DesdeUltimoService({ onVolver }) {
       }
       const f = await supabase.rpc('service_frescura')
       if (f.error) throw f.error
+      // Nuevo contador: cambios registrados y saltos sugeridos (si falla, la pantalla funciona igual)
+      supabase.rpc('contador_estado_equipos').then(({ data, error }) => {
+        if (error) { console.error(error); return }
+        setContEstado(new Map((data || []).map((x) => [x.equipo, x])))
+      })
       setFilas(todas.filter((r) => !estaExcluido(r)))
       setFrescura((f.data || [])[0] || null)
     } catch (e) {
@@ -286,7 +309,7 @@ export default function DesdeUltimoService({ onVolver }) {
 
         <p style={{ color: C.gris, fontSize: 13, marginTop: 0 }}>
           El último mantenimiento sale de la ficha de mantenimiento de las inspecciones o de la carga en Gestión de Equipos (🔧 Mantenimiento). El trabajo desde entonces se muestra
-          por tres fuentes para comparar: <b>por contador</b> (última carga de combustible SAP menos el contador del mantenimiento),{' '}
+          por tres fuentes para comparar: <b>por combustible</b> (horómetro de la última carga de combustible SAP menos el de la carga más cercana al mantenimiento, ±7 días; si no hay, última carga menos el contador del mantenimiento),{' '}
           <b>por rastreo</b> (horas de motor y km de Monitor desde el día siguiente al mantenimiento) y{' '}
           <b>por parte diario</b> (último contador válido de los partes de Jotform menos el contador del mantenimiento).
         </p>
@@ -311,7 +334,7 @@ export default function DesdeUltimoService({ onVolver }) {
           <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 1220 }}>
             <thead>
               <tr>
-                {['', 'Equipo', 'Ubicación', 'Próximo mantenimiento', 'Último mantenimiento', 'Por contador', 'Por rastreo', 'Por parte diario'].map((h) => <th key={h} style={s.th}>{h}</th>)}
+                {['', 'Equipo', 'Ubicación', 'Próximo mantenimiento', 'Último mantenimiento', 'Por combustible', 'Por rastreo', 'Por parte diario'].map((h) => <th key={h} style={s.th}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -326,6 +349,7 @@ export default function DesdeUltimoService({ onVolver }) {
                   <td style={s.td}>
                     <div style={{ fontWeight: 600 }}>{r.equipo}</div>
                     {r.denominacion && <div style={s.sub}>{r.denominacion.replace(/^\S+\s+/, '').trim()}</div>}
+                    <AvisoContador est={contEstado.get(r.equipo)} onAbrir={() => abrirCarga(r)} />
                   </td>
                   <td style={{ ...s.td, fontSize: 12 }}>{r.ubicacion || '—'}</td>
                   <td style={s.td}><CeldaProximo r={r} px={r._px} /></td>
