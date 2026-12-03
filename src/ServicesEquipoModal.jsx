@@ -101,7 +101,9 @@ export default function ServicesEquipoModal({ equipo, onCerrar }) {
   }
 
   async function anular(s) {
-    const ok = await confirmar(`¿Anular el mantenimiento del ${fechaCorta(s.fecha)} (${num(s.contador)})? Deja de contar como último mantenimiento.`)
+    const ok = await confirmar(s.origen === 'inspeccion'
+      ? `¿Anular el mantenimiento del ${fechaCorta(s.fecha)} (${num(s.contador)}) que vino de la inspección de ${s.cargado_por || '—'}? La inspección no se modifica; solo deja de contar como último mantenimiento de este equipo.`
+      : `¿Anular el mantenimiento del ${fechaCorta(s.fecha)} (${num(s.contador)})? Deja de contar como último mantenimiento.`)
     if (!ok) return
     const { error: e } = await supabase.rpc('anular_service', { p_id: s.id })
     if (e) { toast('❌ ' + e.message, 'error'); return }
@@ -194,7 +196,7 @@ export default function ServicesEquipoModal({ equipo, onCerrar }) {
                     {s.origen === 'manual' ? 'Carga manual' : s.origen === 'orden_sap' ? `Orden SAP ${s.orden || ''}` : 'Inspección'} · {s.cargado_por || '—'} · {fechaCorta(s.cargado_en)}
                   </div>
                 </div>
-                {(s.origen === 'manual' || s.origen === 'orden_sap') && (
+                {(s.origen === 'manual' || s.origen === 'orden_sap' || s.origen === 'inspeccion') && (
                   <button onClick={() => anular(s)} style={{ border: '1px solid #fecaca', background: 'white', color: '#b91c1c', borderRadius: '6px', padding: '0.3rem 0.6rem', fontSize: '0.75rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
                     Anular
                   </button>
