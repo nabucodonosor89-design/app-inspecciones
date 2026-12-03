@@ -91,22 +91,30 @@ const esProximo = (r) => r._px?.estado === 'rojo' || r._px?.estado === 'ambar'
 function CeldaProximo({ r, px }) {
   if (!r.periodo) return <span style={{ color: C.gris }}>sin período</span>
   const u = r.periodo_unidad === 'km' ? 'km' : 'h'
-  const cab = <div style={s.sub}>cada {num(r.periodo)} {u}</div>
+  // 03/12/2026 (pedido de Evelyn): contador al que toca el próximo (último + período, en el contador físico vigente)
+  const cab = (
+    <div style={s.sub}>
+      {r.proximo_contador != null && <><b style={{ color: C.texto }}>próximo a las {num(r.proximo_contador, 1)} {u}</b> · </>}
+      cada {num(r.periodo)} {u}
+    </div>
+  )
   if (!r.service_fecha) return <>{cab}<span style={{ color: C.gris }}>falta el último mantenimiento</span></>
   if (px?.faltaContador) return <>{cab}<span style={{ color: C.ambar, fontWeight: 600 }}>falta contador</span></>
   if (!px || !px.fuentes.length) return <>{cab}<span style={{ color: C.gris }}>sin datos de uso</span></>
   return (
     <>
+      {cab}
       {px.fuentes.map((f) => (
         <div key={f.fuente} style={{ display: 'flex', gap: 6, alignItems: 'baseline', marginBottom: 2 }}>
           <span style={{ ...COLOR_ESTADO[estadoFalta(f.falta, r.periodo_unidad)],
             borderRadius: 10, padding: '1px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>
             {f.falta < 0 ? `pasado ${num(-f.falta, 1)} ${u}` : `falta ${num(f.falta, 1)} ${u}`}
           </span>
-          <span style={{ fontSize: 11, color: C.gris }}>{f.fuente}{f.cuenta ? '' : ' (no cuenta: faltan días)'}</span>
+          <span style={{ fontSize: 11, color: C.gris }}>
+            {f.fuente}: trabajado {num(Number(r.periodo) - f.falta, 1)} {u}{f.cuenta ? '' : ' (no cuenta: faltan días)'}
+          </span>
         </div>
       ))}
-      {cab}
     </>
   )
 }
