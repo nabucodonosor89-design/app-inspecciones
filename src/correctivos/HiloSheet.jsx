@@ -131,6 +131,13 @@ export default function HiloSheet({ hilo, permisos, responsables, onCerrar, onCa
     onCambio(); onCerrar()
   }
 
+  // El equipo del mantenimiento no coincide con SAP y los dos están bien (supabase/mant_aviso_unico.sql)
+  const marcarRevisado = async () => {
+    const { error } = await supabase.rpc('mant_equipo_sap_marcar_revisado', { p_mantenimiento_id: hilo.mantenimiento_id, p_nota: null })
+    if (error) return toast('❌ ' + error.message, 'error')
+    toast('✅ Marcado como revisado'); onCambio(); onCerrar()
+  }
+
   const reabrir = async () => {
     const { error } = await supabase.rpc('corr_seg_reabrir', { p_id: hilo.id })
     if (error) return toast('❌ ' + error.message, 'error')
@@ -161,6 +168,16 @@ export default function HiloSheet({ hilo, permisos, responsables, onCerrar, onCa
           </div>
           {hilo.alertas?.length > 0 && <div style={{ marginTop: 8 }}><ChipsAlertas alertas={hilo.alertas} /></div>}
           {hilo.alertas?.map((a) => ALERTAS[a] && <div key={a} style={{ ...s.meta, marginTop: 4 }}>• {ALERTAS[a].ayuda}</div>)}
+          {hilo.alertas?.includes('equipo_distinto') && hilo.equipo_sap_real && (
+            <div style={{ marginTop: 8, padding: 8, background: C.rojoBg, borderRadius: 6, color: C.rojo, fontWeight: 700 }}>
+              App: {hilo.equipo} · SAP: {hilo.equipo_sap_real}
+              {permisos?.gestiona && hilo.mantenimiento_id && (
+                <button style={{ ...s.boton, marginLeft: 8, color: C.verde, borderColor: C.verde, fontWeight: 600 }} onClick={marcarRevisado}>
+                  Revisado, es correcto
+                </button>
+              )}
+            </div>
+          )}
           {hilo.terminado && <div style={{ ...s.aviso, marginTop: 8, marginBottom: 0 }}>Terminado {ddmmhhmm(hilo.terminado_en)}: {hilo.motivo_termino}</div>}
         </div>
 

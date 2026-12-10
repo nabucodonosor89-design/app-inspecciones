@@ -14,7 +14,7 @@ import ParteDelDia from './ParteDelDia'
 // modo: 'completo' (dentro de Correctivos) | 'residente' (tarjeta Seguimiento correctivos)
 // ============================================================
 
-const PRIORIDAD_ALERTA = ['compromiso_vencido', 'otes_con_trabajo', 'cerrada_sap_con_seguimiento', 'equipo_distinto', 'sin_seguimiento', 'ubicacion_distinta', 'terminado_abierta_sap']
+const PRIORIDAD_ALERTA = ['compromiso_vencido', 'otes_con_trabajo', 'cerrada_sap_con_seguimiento', 'equipo_distinto', 'sin_seguimiento', 'falta_mantenimiento', 'ubicacion_distinta', 'terminado_abierta_sap']
 
 export function AltaAviso({ responsables, onCreado, onCancelar }) {
   const [equipo, setEquipo] = useState('')
@@ -63,7 +63,7 @@ export function AltaAviso({ responsables, onCreado, onCancelar }) {
 }
 
 function Fila({ r, onAbrir }) {
-  const urgente = r.alertas?.some((a) => !['sin_seguimiento', 'terminado_abierta_sap', 'ubicacion_distinta'].includes(a))
+  const urgente = r.alertas?.some((a) => !['sin_seguimiento', 'terminado_abierta_sap', 'ubicacion_distinta', 'falta_mantenimiento'].includes(a))
   return (
     <div onClick={() => onAbrir(r)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onAbrir(r)}
       style={{ padding: '10px 6px', borderBottom: `1px solid ${C.borde}`, cursor: 'pointer', background: r.terminado ? '#f3f4f6' : urgente ? '#fff7f7' : '#fff' }}>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { supabase } from './lib/supabase'
-import { toast } from './utils/ui'
+import { toast, confirmar } from './utils/ui'
 
 const DIAS_INSPECCIONES = 30
 
@@ -24,8 +24,13 @@ function etiquetaInspeccion(insp) {
   ].filter(Boolean).join(' — ')
 }
 
+// Normaliza aviso/orden como corr_norm() en la base (sin espacios ni ceros a la izquierda)
+const normNum = (x) => (x || '').trim().replace(/^0+/, '')
+
 // prefill (opcional, solo alta): { equipo_id, inspeccion_id, descripcion, numero_aviso } — lo usa Correctivos → Hallazgos
-function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, prefill = null }) {
+// onAbrirOtro (opcional): abre otro mantenimiento en edición (se usa cuando el aviso ya está cargado en otro equipo)
+// Un aviso es de un solo equipo (supabase/mant_aviso_unico.sql): el trigger trg_mant_aviso_unico lo bloquea en la base
+function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, prefill = null, onAbrirOtro = null }) {
   const [equipos, setEquipos] = useState([])
   const [inspeccionesDisponibles, setInspeccionesDisponibles] = useState([])
   const [guardando, setGuardando] = useState(false)
@@ -45,6 +50,12 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
   const [ingresaTallerYpane, setIngresaTallerYpane] = useState(true)
   const [tallerTercero, setTallerTercero] = useState('') // NUEVO: Nombre del taller tercero
   const [estado, setEstado] = useState('Taller Espera')
+
+  // Aviso ya cargado en otro equipo: { id, equipo, estado, aviso } (bloquea el guardado)
+  const [bloqueoAviso, setBloqueoAviso] = useState(null)
+  // Reportes de residentes sin aviso del equipo (solo alta) y el elegido para vincular
+  const [reportes, setReportes] = useState([])
+  const [reporteVinculado, setReporteVinculado] = useState('')
 
   // Buscador de equipo
   const [busquedaEquipo, setBusquedaEquipo] = useState('')
@@ -74,6 +85,27 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [equipoSeleccionado])
+
+  // Al cambiar equipo o aviso, el bloqueo anterior ya no aplica
+  useEffect(() => { setBloqueoAviso(null) }, [equipoSeleccionado, numeroAviso])
+
+  // Reportes de residentes sin aviso del equipo (para vincularlos al registrar el mantenimiento)
+  useEffect(() => {
+    setReporteVinculado('')
+    if (mantenimientoEditar || tipoMantenimiento !== 'Correctivo' || !equipoSeleccionado) {
+      setReportes([])
+      return
+    }
+    let vigente = true
+    supabase.rpc('mant_validar_aviso', { p_id: null, p_equipo_id: equipoSeleccionado, p_aviso: null, p_orden: null })
+      .then(({ data, error }) => {
+        if (!vigente) return
+        if (error) { console.error('Error reportes:', error); setReportes([]); return }
+        setReportes(data?.reportes || [])
+      })
+    return () => { vigente = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [equipoSeleccionado, tipoMantenimiento])
 
   // Mantener el input del buscador alineado con el equipo seleccionado (especialmente en edición)
   // Mostrar solo la descripción (denominación) cuando exista.
@@ -204,6 +236,8 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
 
   // Al seleccionar, mostrar SOLO la descripción (denominación) para evitar duplicaciones.
   function seleccionarEquipo(equipo) {
+    // En edición se puede corregir el equipo; la inspección de referencia era del equipo anterior
+    if (mantenimientoEditar && equipo.id !== equipoSeleccionado) setInspeccionSeleccionada('')
     setEquipoSeleccionado(equipo.id)
     setBusquedaEquipo(equipo.denominacion || equipo.numero_identificacion)
     setMostrarListaEquipos(false)
@@ -215,6 +249,13 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
       setInspeccionSeleccionada('')
       setInspeccionesDisponibles([])
     }
+  }
+
+  async function abrirMantenimientoExistente() {
+    if (!bloqueoAviso || !onAbrirOtro) return
+    const { data, error } = await supabase.from('mantenimientos').select('*').eq('id', bloqueoAviso.id).single()
+    if (error) return toast('❌ No se pudo abrir: ' + error.message)
+    onAbrirOtro(data)
   }
 
   async function guardar() {
@@ -250,6 +291,35 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
       setGuardando(true)
 
       const equipoData = equipos.find(e => e.id === equipoSeleccionado)
+
+      // Un aviso = un equipo, y control contra el equipo real de SAP (supabase/mant_aviso_unico.sql)
+      if (tipoMantenimiento === 'Correctivo') {
+        const cambioAvisoOEquipo = !mantenimientoEditar
+          || normNum(numeroAviso) !== normNum(mantenimientoEditar.numero_aviso)
+          || equipoSeleccionado !== mantenimientoEditar.equipo_id
+        const cambioClave = cambioAvisoOEquipo
+          || normNum(numeroOrden) !== normNum(mantenimientoEditar.numero_orden)
+        if (cambioClave) {
+          const { data: val, error: errVal } = await supabase.rpc('mant_validar_aviso', {
+            p_id: mantenimientoEditar?.id || null,
+            p_equipo_id: equipoSeleccionado,
+            p_aviso: numeroAviso.trim(),
+            p_orden: numeroOrden.trim() || null
+          })
+          if (errVal) throw errVal
+          if (cambioAvisoOEquipo && val?.duplicado) {
+            setBloqueoAviso({ ...val.duplicado, aviso: numeroAviso.trim() })
+            setGuardando(false)
+            return
+          }
+          if (val?.sap) {
+            const ok = await confirmar(
+              `En SAP la orden ${val.sap.orden} es de ${val.sap.equipo_sap}.\n¿Guardar igual con ${equipoData?.numero_identificacion || 'este equipo'}?`
+            )
+            if (!ok) { setGuardando(false); return }
+          }
+        }
+      }
 
       const datosMantenimiento = {
         inspeccion_id: inspeccionSeleccionada || null,
@@ -288,6 +358,15 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
         if (error) throw error
         resultado = data
 
+        // Reporte de residente que corresponde a este mantenimiento (se vincula o se fusiona con su seguimiento)
+        if (reporteVinculado && tipoMantenimiento === 'Correctivo') {
+          const { error: errVinc } = await supabase.rpc('mant_vincular_reporte', {
+            p_mantenimiento_id: resultado.id,
+            p_hilo_id: reporteVinculado
+          })
+          if (errVinc) toast('⚠️ El mantenimiento se guardó, pero no se pudo vincular el reporte: ' + errVinc.message, 'error')
+        }
+
         // Enviar email solo si es nuevo Y va a taller Ypané
         if (ingresaTallerYpane) {
           const emailEnviado = await enviarEmailPowerAutomate({
@@ -316,7 +395,13 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
       onVolver()
     } catch (error) {
       console.error('Error:', error)
-      toast('❌ Error al guardar: ' + error.message)
+      // El trigger de la base también bloquea el aviso duplicado (por si dos personas guardan a la vez)
+      const m = /AVISO_DUPLICADO\|([^|]+)\|([^|]+)\|([^|"]+)/.exec(error.message || '')
+      if (m) {
+        setBloqueoAviso({ id: m[1], equipo: m[2], estado: m[3].trim(), aviso: numeroAviso.trim() })
+      } else {
+        toast('❌ Error al guardar: ' + error.message)
+      }
     } finally {
       setGuardando(false)
     }
@@ -400,7 +485,6 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
                   limpiarEquipoSiCorresponde()
                 }}
                 onFocus={() => setMostrarListaEquipos(true)}
-                disabled={mantenimientoEditar}
                 placeholder="Escribí para buscar. Ej: VL-CN004"
                 style={{
                   width: '100%',
@@ -411,7 +495,7 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
                 }}
               />
 
-              {mostrarListaEquipos && !mantenimientoEditar && (
+              {mostrarListaEquipos && (
                 <div
                   style={{
                     position: 'absolute',
@@ -455,7 +539,7 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
               )}
 
               {/* Click fuera para cerrar dropdown */}
-              {mostrarListaEquipos && !mantenimientoEditar && (
+              {mostrarListaEquipos && (
                 <div
                   onClick={() => setMostrarListaEquipos(false)}
                   style={{
@@ -464,6 +548,11 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
                     zIndex: 40
                   }}
                 />
+              )}
+              {mantenimientoEditar && equipoSeleccionado !== mantenimientoEditar.equipo_id && (
+                <p style={{ fontSize: '0.875rem', color: '#b45309', marginTop: '0.5rem' }}>
+                  Vas a corregir el equipo de este mantenimiento. Su seguimiento en Correctivos también se corrige.
+                </p>
               )}
             </div>
 
@@ -475,7 +564,7 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
                 <select
                   value={inspeccionSeleccionada}
                   onChange={e => setInspeccionSeleccionada(e.target.value)}
-                  disabled={mantenimientoEditar}
+                  disabled={!!mantenimientoEditar && equipoSeleccionado === mantenimientoEditar.equipo_id}
                   style={{
                     width: '100%',
                     padding: '0.75rem',
@@ -815,6 +904,51 @@ function NuevoMantenimiento({ onVolver, mantenimientoEditar = null, usuario, pre
             </div>
           )}
         </div>
+
+        {/* Reportes de residentes sin aviso del equipo: se pueden asociar a este mantenimiento */}
+        {!mantenimientoEditar && tipoMantenimiento === 'Correctivo' && reportes.length > 0 && (
+          <div style={{ marginTop: '1.5rem', padding: '1rem', background: '#fffbeb', border: '2px solid #f59e0b', borderRadius: '8px' }}>
+            <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
+              ¿Corresponde a un reporte de residente?
+            </label>
+            <select
+              value={reporteVinculado}
+              onChange={e => setReporteVinculado(e.target.value)}
+              style={{ width: '100%', padding: '0.75rem', border: '2px solid #e5e7eb', borderRadius: '6px', fontSize: '1rem' }}
+            >
+              <option value="">No corresponde a ningún reporte</option>
+              {reportes.map(r => (
+                <option key={r.id} value={r.id}>
+                  {[r.descripcion || 'Sin descripción', r.reportado_por, new Date(r.creado_en).toLocaleDateString('es-PY')].filter(Boolean).join(' — ')}
+                </option>
+              ))}
+            </select>
+            <p style={{ fontSize: '0.875rem', color: '#92400e', margin: '0.5rem 0 0 0' }}>
+              El equipo tiene {reportes.length === 1 ? 'un reporte' : `${reportes.length} reportes`} sin aviso en Correctivos. Si es el mismo problema, elegilo y queda unido a este aviso.
+            </p>
+          </div>
+        )}
+
+        {/* Aviso ya cargado en otro equipo: no se puede guardar */}
+        {bloqueoAviso && (
+          <div role="alert" style={{ marginTop: '1.5rem', padding: '1rem', background: '#fee2e2', border: '2px solid #ef4444', borderRadius: '8px', color: '#991b1b' }}>
+            <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>
+              El aviso {bloqueoAviso.aviso} ya está cargado en {bloqueoAviso.equipo} ({bloqueoAviso.estado}).
+            </div>
+            <div style={{ fontSize: '0.95rem' }}>
+              Un aviso es de un solo equipo. Si el equipo de ese mantenimiento está mal, abrilo y corregí el equipo; si el error está acá, corregí el aviso.
+            </div>
+            {onAbrirOtro && (
+              <button
+                type="button"
+                onClick={abrirMantenimientoExistente}
+                style={{ marginTop: '0.75rem', padding: '0.6rem 1rem', background: '#ef4444', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}
+              >
+                Abrir ese mantenimiento
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Botones */}
         <div style={{ display: 'flex', gap: '1rem', marginTop: '2rem' }}>

@@ -1303,17 +1303,23 @@ function App() {
           <NuevoMantenimiento
             onVolver={() => setVistaMantenimientos('lista')}
             usuario={user}
+            onAbrirOtro={(mant) => {
+              setMantenimientoEditar(mant)
+              setVistaMantenimientos('editar')
+            }}
           />
         )}
 
         {vistaMantenimientos === 'editar' && (
           <NuevoMantenimiento
+            key={mantenimientoEditar?.id}
             onVolver={() => {
               setVistaMantenimientos('lista')
               setMantenimientoEditar(null)
             }}
             mantenimientoEditar={mantenimientoEditar}
             usuario={user}
+            onAbrirOtro={(mant) => setMantenimientoEditar(mant)}
           />
         )}
 

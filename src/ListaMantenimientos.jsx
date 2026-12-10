@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from './lib/supabase'
-import { toast } from './utils/ui'
+import { toast, confirmar } from './utils/ui'
 
 // Los completados (Taller Salida) no se cargan al abrir: se buscan en el servidor por equipo u orden.
 const ESTADOS_ABIERTOS = ['Taller Espera', 'Taller Entrada']
@@ -31,10 +31,37 @@ function ListaMantenimientos({ onNuevo, onEditar }) {
   const [filtroPedido, setFiltroPedido] = useState('Todos')
   const [filtroPrioridad, setFiltroPrioridad] = useState('Todos')
   const [busqueda, setBusqueda] = useState('')
+  // Equipo no coincide con el equipo real de SAP (supabase/mant_aviso_unico.sql)
+  const [distintos, setDistintos] = useState([])
+  const [soloDistintos, setSoloDistintos] = useState(false)
+  const [gestiona, setGestiona] = useState(false)
 
   useEffect(() => {
     cargarMantenimientos()
+    cargarDistintos()
+    supabase.rpc('corr_seg_permisos').then(({ data }) => setGestiona(!!data?.gestiona))
   }, [])
+
+  async function cargarDistintos() {
+    const { data, error } = await supabase.rpc('mant_equipo_sap_distintos')
+    if (error) { console.error('Error equipo vs SAP:', error); return }
+    setDistintos(data || [])
+  }
+
+  async function abrirPorId(id) {
+    const { data, error } = await supabase.from('mantenimientos').select(selectMantenimientos(false)).eq('id', id).single()
+    if (error) return toast('❌ No se pudo abrir: ' + error.message)
+    onEditar(data)
+  }
+
+  async function marcarRevisado(d) {
+    const ok = await confirmar(`¿Confirmás que ${d.equipo_app} es correcto aunque en SAP figure ${d.equipo_sap}? Deja de aparecer como diferencia mientras no cambie ninguno de los dos.`)
+    if (!ok) return
+    const { error } = await supabase.rpc('mant_equipo_sap_marcar_revisado', { p_mantenimiento_id: d.mantenimiento_id, p_nota: null })
+    if (error) return toast('❌ ' + error.message)
+    toast('✅ Marcado como revisado')
+    cargarDistintos()
+  }
 
   // Completados: se buscan en el servidor cuando hay al menos 3 caracteres (equipo, orden o aviso)
   useEffect(() => {
@@ -198,6 +225,8 @@ function ListaMantenimientos({ onNuevo, onEditar }) {
   const totalEntrada = mantenimientos.filter(m => m.estado === 'Taller Entrada').length
   // totalSalida viene contado del servidor (los completados no se cargan)
 
+  const distintoPorId = Object.fromEntries(distintos.map(d => [d.mantenimiento_id, d]))
+
   // Listas por columna (se calculan una sola vez por render)
   const listaEspera = mantenimientosFiltrados.filter(m => m.estado === 'Taller Espera')
   const listaEntrada = mantenimientosFiltrados.filter(m => m.estado === 'Taller Entrada')
@@ -304,6 +333,19 @@ function ListaMantenimientos({ onNuevo, onEditar }) {
             ➕ Nuevo Mantenimiento
           </button>
         </div>
+
+        {distintos.length > 0 && (
+          <button
+            onClick={() => setSoloDistintos(!soloDistintos)}
+            style={{
+              marginBottom: '1rem', padding: '0.5rem 0.9rem',
+              background: soloDistintos ? '#ef4444' : '#fee2e2', color: soloDistintos ? 'white' : '#991b1b',
+              border: '2px solid #ef4444', borderRadius: '6px', fontSize: '0.875rem', fontWeight: '600', cursor: 'pointer'
+            }}
+          >
+            ⚠ Equipo no coincide con SAP ({distintos.length}){soloDistintos ? ' — volver al tablero' : ''}
+          </button>
+        )}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
           <div>
@@ -439,7 +481,43 @@ function ListaMantenimientos({ onNuevo, onEditar }) {
       </div>
 
       {/* Vista Kanban - Columnas dinámicas */}
-      {(() => {
+      {/* Lista de mantenimientos cuyo equipo no coincide con el de SAP */}
+      {soloDistintos && (
+        <div style={{ background: 'white', padding: '1.5rem', borderRadius: '12px', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
+          <h2 style={{ fontSize: '1.25rem', fontWeight: '600', marginTop: 0 }}>⚠ Equipo no coincide con SAP</h2>
+          <p style={{ color: '#6b7280', marginTop: 0, fontSize: '0.9rem' }}>
+            El equipo del mantenimiento es distinto del equipo de la orden en SAP. Cualquiera de los dos puede estar mal:
+            si está mal acá, abrí el mantenimiento y corregí el equipo; si está mal en SAP, pedí que lo corrijan.
+            {gestiona ? ' Si los dos están bien, marcalo como revisado.' : ''}
+          </p>
+          <div style={{ display: 'grid', gap: '0.5rem' }}>
+            {distintos.map(d => (
+              <div key={d.mantenimiento_id} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', padding: '0.75rem', border: '1px solid #e5e7eb', borderRadius: '8px', background: d.estado === 'Taller Salida' ? '#f9fafb' : '#fff7f7' }}>
+                <div style={{ flex: '1 1 240px' }}>
+                  <div style={{ fontWeight: 700 }}>
+                    App: {d.equipo_app} · SAP: <span style={{ color: '#991b1b' }}>{d.equipo_sap}</span>
+                    {d.nuevo && <span style={{ marginLeft: 6, fontSize: '0.75rem', background: '#dbeafe', color: '#1e40af', padding: '0.1rem 0.4rem', borderRadius: 4 }}>nuevo</span>}
+                  </div>
+                  <div style={{ fontSize: '0.85rem', color: '#6b7280' }}>
+                    {d.sap_orden ? `Orden ${d.sap_orden}` : ''}{d.numero_aviso ? ` · aviso ${d.numero_aviso}` : ''} · {d.estado}
+                    {d.created_at ? ` · ${new Date(d.created_at).toLocaleDateString('es-PY')}` : ''}
+                  </div>
+                </div>
+                <button onClick={() => abrirPorId(d.mantenimiento_id)} style={{ padding: '0.5rem 0.9rem', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}>
+                  Abrir
+                </button>
+                {gestiona && (
+                  <button onClick={() => marcarRevisado(d)} style={{ padding: '0.5rem 0.9rem', background: 'white', color: '#065f46', border: '2px solid #10b981', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}>
+                    Revisado, es correcto
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!soloDistintos && (() => {
         const mostrarEspera = filtroEstado === 'Todos' || filtroEstado === 'En Taller' || filtroEstado === 'Taller Espera'
         const mostrarEntrada = filtroEstado === 'Todos' || filtroEstado === 'En Taller' || filtroEstado === 'Taller Entrada'
         const mostrarSalida = filtroEstado === 'Todos' || filtroEstado === 'Taller Salida'
@@ -450,6 +528,7 @@ function ListaMantenimientos({ onNuevo, onEditar }) {
           const tiempoParada = calcularTiempoParada(mant)
           const equipo = mant.equipos || {}
           const esCompletado = mant.estado === 'Taller Salida'
+          const difSap = distintoPorId[mant.id]
 
           return (
             <div
@@ -493,6 +572,15 @@ function ListaMantenimientos({ onNuevo, onEditar }) {
                 {mant.numero_aviso && <span><strong>Aviso:</strong> {mant.numero_aviso}</span>}
                 {mant.numero_orden && <span><strong>Orden:</strong> {mant.numero_orden}</span>}
               </div>
+
+              {difSap && (
+                <div title="El equipo de este mantenimiento no coincide con el de la orden en SAP" style={{
+                  display: 'inline-block', background: '#fee2e2', color: '#991b1b', padding: '0.25rem 0.5rem',
+                  borderRadius: '4px', fontSize: '0.75rem', fontWeight: '700', marginBottom: '0.5rem', marginRight: '0.5rem'
+                }}>
+                  ⚠ SAP: {difSap.equipo_sap}
+                </div>
+              )}
 
               <div style={{
                 display: 'inline-block',

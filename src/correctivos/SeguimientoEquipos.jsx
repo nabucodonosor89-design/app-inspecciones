@@ -422,9 +422,12 @@ export default function SeguimientoEquipos({ recarga }) {
           { label: 'con novedad hoy', n: conNovedadHoy, color: C.verde, click: null },
           { label: 'equipos parados', n: parados, color: C.rojo, on: soloParados, click: () => setSoloParados(!soloParados) },
           { label: 'en taller externo (TyE)', n: enTallerExterno, color: VIOLETA.fg, on: soloExterno, click: () => setSoloExterno(!soloExterno) },
-          ...['sin_seguimiento', 'compromiso_vencido', 'cerrada_sap_con_seguimiento', 'otes_con_trabajo'].map((a) => ({
-            label: a === 'sin_seguimiento' ? 'sin seguimiento (> 3 d)' : a === 'compromiso_vencido' ? 'compromisos vencidos' : a === 'cerrada_sap_con_seguimiento' ? 'cerradas en SAP' : '0TES con trabajo',
-            n: cuenta(a), color: a === 'sin_seguimiento' ? C.ambar : C.rojo, on: alerta === a, click: () => setAlerta(alerta === a ? '' : a),
+          ...['equipo_distinto', 'sin_seguimiento', 'compromiso_vencido', 'cerrada_sap_con_seguimiento', 'otes_con_trabajo', 'falta_mantenimiento'].map((a) => ({
+            label: {
+              equipo_distinto: 'equipo distinto en SAP', sin_seguimiento: 'sin seguimiento (> 3 d)', compromiso_vencido: 'compromisos vencidos',
+              cerrada_sap_con_seguimiento: 'cerradas en SAP', otes_con_trabajo: '0TES con trabajo', falta_mantenimiento: 'falta mantenimiento (> 3 d)',
+            }[a],
+            n: cuenta(a), color: ['sin_seguimiento', 'falta_mantenimiento'].includes(a) ? C.ambar : C.rojo, on: alerta === a, click: () => setAlerta(alerta === a ? '' : a),
           })),
         ].map((k) => (
           <button key={k.label} disabled={!k.click} onClick={k.click || undefined}

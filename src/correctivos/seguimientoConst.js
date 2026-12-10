@@ -18,7 +18,8 @@ export const ALERTAS = {
   compromiso_vencido: { label: 'Compromiso vencido', fg: '#fff', bg: C.rojo, ayuda: 'La fecha compromiso de la última novedad ya pasó.' },
   cerrada_sap_con_seguimiento: { label: 'Cerrada en SAP', fg: C.rojo, bg: C.rojoBg, ayuda: 'La orden está cerrada en SAP pero el seguimiento sigue abierto: terminarlo o pedir que se reabra la orden.' },
   otes_con_trabajo: { label: '0TES con trabajo', fg: C.rojo, bg: C.rojoBg, ayuda: 'La orden no está liberada en SAP (0TES) pero la reparación está en curso: pedir que se libere.' },
-  equipo_distinto: { label: 'Equipo distinto en SAP', fg: C.rojo, bg: C.rojoBg, ayuda: 'El aviso u orden está a nombre de otro equipo en SAP. Revisar el número o corregir SAP.' },
+  equipo_distinto: { label: 'Equipo distinto en SAP', fg: C.rojo, bg: C.rojoBg, ayuda: 'El equipo del mantenimiento no coincide con el de la orden en SAP. Si está mal en la app, corregí el equipo del mantenimiento (el seguimiento se corrige solo); si está mal en SAP, pedí que lo corrijan.' },
+  falta_mantenimiento: { label: 'Falta mantenimiento', fg: C.ambar, bg: C.ambarBg, ayuda: 'Se dio de alta en la app hace más de 3 días y todavía no tiene un mantenimiento registrado: registrarlo en Mantenimientos (y elegir este reporte si es de un residente).' },
   terminado_abierta_sap: { label: 'Terminado, abierta en SAP', fg: C.azul, bg: C.azulBg, ayuda: 'Se terminó en la app pero la orden sigue abierta en SAP: pedir el cierre.' },
   ubicacion_distinta: { label: 'Ubicación SAP distinta', fg: C.ambar, bg: C.ambarBg, ayuda: 'Lo reportó un residente de otra obra: corregir la ubicación técnica del equipo en SAP (IE36).' },
 }
@@ -40,4 +41,4 @@ export const FRENOS = {
 }
 
 // Alertas que ponen un equipo arriba de todo en la lista
-export const ALERTAS_ROJAS = ['compromiso_vencido', 'cerrada_sap_con_seguimiento', 'otes_con_trabajo']
+export const ALERTAS_ROJAS = ['compromiso_vencido', 'cerrada_sap_con_seguimiento', 'otes_con_trabajo', 'equipo_distinto']
