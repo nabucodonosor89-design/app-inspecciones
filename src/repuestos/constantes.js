@@ -77,3 +77,41 @@ export function ordenCobertura(a, b) {
   const cb = b.cobertura_meses == null ? Infinity : Number(b.cobertura_meses)
   return ca - cb || String(a.material).localeCompare(String(b.material))
 }
+
+// ---------- Proyección según el trabajo de los equipos (supabase/repuestos_proyeccion.sql) ----------
+export const ESTADOS_PROY = [
+  { id: 'riesgo', label: 'Riesgo', fg: C.rojo, bg: C.rojoBg },
+  { id: 'atencion', label: 'Atención', fg: C.ambar, bg: C.ambarBg },
+  { id: 'ok', label: 'OK', fg: C.verde, bg: C.verdeBg },
+  { id: 'sin_demanda', label: 'Sin demanda', fg: C.gris, bg: GRIS_BG },
+]
+export const ESTADO_PROY = Object.fromEntries(ESTADOS_PROY.map((e) => [e.id, e]))
+
+// Cómo se calcularon los mantenimientos del horizonte de cada equipo
+export const METODOS = [
+  { id: 'calculado', label: 'Calculado', fg: C.verde, bg: C.verdeBg,
+    ayuda: 'Trabajo desde el último mantenimiento + ritmo de los últimos días' },
+  { id: 'sin_ultimo', label: 'Sin último mantenimiento', fg: C.ambar, bg: C.ambarBg,
+    ayuda: 'Sin último mantenimiento con contador: proporcional (trabajo del horizonte ÷ período)' },
+  { id: 'sin_periodo', label: 'Sin período', fg: C.ambar, bg: C.ambarBg,
+    ayuda: 'Sin período de mantenimiento cargado: al ritmo de preventivas del último año' },
+  { id: 'sin_trabajo', label: 'Sin trabajo reciente', fg: C.gris, bg: GRIS_BG,
+    ayuda: 'Sin parte, GPS ni telemetría con trabajo en los últimos días: demanda 0' },
+]
+export const METODO = Object.fromEntries(METODOS.map((m) => [m.id, m]))
+
+export const FUENTE = { parte: 'parte', gps: 'GPS', JD: 'JD', CAT: 'CAT', telemetria: 'telemetría' }
+
+// "Complejo Logístico-Ypané" → "1002 · Ypané"
+export function nombreCentro(centro, nombre) {
+  if (!nombre) return centro
+  const corto = nombre.replace(/^Complejo Logístico-/i, '').replace(/^Obra /i, '')
+  return `${centro} · ${corto}`
+}
+
+// Orden de la proyección: cobertura ascendente (sin demanda al final), después faltante
+export function ordenProyeccion(a, b) {
+  const ca = a.cobertura_meses == null ? Infinity : Number(a.cobertura_meses)
+  const cb = b.cobertura_meses == null ? Infinity : Number(b.cobertura_meses)
+  return ca - cb || Number(b.faltante || 0) - Number(a.faltante || 0) || String(a.material).localeCompare(String(b.material))
+}

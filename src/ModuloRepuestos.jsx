@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { toast } from './utils/ui'
 import { useEscritorio } from './correctivos/useEscritorio'
-import { C, s, LIMITE, num, ddmm, coincide, listaFamilias } from './repuestos/constantes'
-import TablaMateriales from './repuestos/TablaMateriales'
+import { C, s, LIMITE, num, ddmm, coincide } from './repuestos/constantes'
+import TablaProyeccion from './repuestos/TablaProyeccion'
+import TablaEquipos from './repuestos/TablaEquipos'
 import TablaFamilias from './repuestos/TablaFamilias'
 import TablaPendientes from './repuestos/TablaPendientes'
 import DetalleFamilia from './repuestos/DetalleFamilia'
@@ -11,6 +12,8 @@ import DetalleFamilia from './repuestos/DetalleFamilia'
 // ============================================================
 // MÓDULO REPUESTOS — kits de mantenimiento y cobertura de stock (MVP, solo lectura)
 // Datos: vistas v_rep_* (ver supabase/repuestos_setup.sql). Filtros en el cliente.
+// Materiales y Equipos leen la proyección según el trabajo de los equipos (foto rep.proy_*,
+// ver supabase/repuestos_proyeccion.sql); Familias y Pendientes siguen con el historial.
 // ============================================================
 
 const CONSULTAS = {
@@ -30,18 +33,33 @@ const CONSULTAS = {
   pendientes: () => supabase.from('v_rep_mant_pendientes')
     .select('familia, equipo, orden, fecha_entrada, dias, status_sistema, lectura, materiales')
     .limit(LIMITE),
+  proyMeta: () => supabase.from('v_rep_proy_meta').select('calculado_en, horizonte_dias, ventana_ritmo_dias').limit(1),
+  proyMateriales: () => supabase.from('v_rep_proy_materiales')
+    .select('centro, centro_nombre, material, descripcion, unidad, tipo, demanda_horizonte, demanda_mensual, consumo_12m, consumo_mensual, stock, stock_1002, equipos, cobertura_meses, faltante, estado')
+    .limit(LIMITE),
+  proyDemanda: () => supabase.from('v_rep_proy_demanda')
+    .select('equipo, centro, material, cantidad_por_mantenimiento, mantenimientos, demanda, kit_origen, kit_orden')
+    .limit(LIMITE),
+  proyEquipos: () => supabase.from('v_rep_proy_equipos')
+    .select('equipo, familia, ubicacion, centro_abast, centro_repuestos, unidad, periodo, falta, fuente_falta, ritmo, fuente_ritmo, ultima_lectura, horizonte_dias, trabajo_horizonte, metodo, mantenimientos, kit_origen, kit_orden, kit_fecha, kit_viejo')
+    .limit(LIMITE),
 }
-const CON_LIMITE = ['materiales', 'familias', 'kit', 'pendientes']
-const VACIO = { resumen: [], parametros: [], materiales: [], familias: [], kit: [], pendientes: [] }
+const CON_LIMITE = ['materiales', 'familias', 'kit', 'pendientes', 'proyMateriales', 'proyDemanda', 'proyEquipos']
+const VACIO = {
+  resumen: [], parametros: [], materiales: [], familias: [], kit: [], pendientes: [],
+  proyMeta: [], proyMateriales: [], proyDemanda: [], proyEquipos: [],
+}
 const DOS_DIAS = 2 * 24 * 60 * 60 * 1000
-const TABS = [['materiales', 'Materiales'], ['familias', 'Familias'], ['pendientes', 'Pendientes']]
+const TABS = [['materiales', 'Materiales'], ['equipos', 'Equipos'], ['familias', 'Familias'], ['pendientes', 'Pendientes']]
+const ORDEN_CENTROS = ['1002', '1022']
 
-function Sello({ r, ahora }) {
+function Sello({ r, ahora, proy }) {
   if (!r) return null
   // Stock: corte del día (a_fecha) → se compara contra el mediodía de ese día
   const items = [
     ['Stock al', r.corte_stock_ypane, r.corte_stock_ypane ? `${r.corte_stock_ypane}T12:00:00-03:00` : null],
     ['órdenes', r.ordenes_procesado_en, r.ordenes_procesado_en],
+    ['proyección', proy?.calculado_en, proy?.calculado_en],
   ]
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 6px', fontSize: 12 }}>
@@ -69,6 +87,8 @@ export default function ModuloRepuestos({ onVolver }) {
   const [busqueda, setBusqueda] = useState('')
   const [familiaAbierta, setFamiliaAbierta] = useState(null)
   const [avisoAbierto, setAvisoAbierto] = useState(true)
+  const [centro, setCentro] = useState('1002')
+  const [recalculando, setRecalculando] = useState(false)
   const escritorio = useEscritorio()
 
   const cargar = useCallback(async () => {
@@ -93,18 +113,53 @@ export default function ModuloRepuestos({ onVolver }) {
 
   useEffect(() => { cargar() }, [cargar])
 
+  // La proyección es una foto (pg_cron 07:40 y 13:40). Recalcular tarda ~5 s.
+  const recalcular = useCallback(async () => {
+    setRecalculando(true)
+    try {
+      const { data, error } = await supabase.rpc('rep_proy_refrescar')
+      if (error) throw error
+      toast(`✅ Proyección recalculada (${num(data?.equipos, 0)} equipos, ${num(data?.segundos, 1)} s)`)
+      await cargar()
+    } catch (e) {
+      console.error(e)
+      toast('❌ No se pudo recalcular: ' + e.message, 'error')
+    } finally {
+      setRecalculando(false)
+    }
+  }, [cargar])
+
   const r = datos.resumen[0]
+  const proy = datos.proyMeta[0]
+  const horizonte = proy?.horizonte_dias
+
+  // Centros de repuestos con proyección: 1002 y 1022 primero, después por cantidad de alertas
+  const centros = useMemo(() => {
+    const m = new Map()
+    datos.proyMateriales.forEach((x) => {
+      if (!m.has(x.centro)) m.set(x.centro, { centro: x.centro, nombre: x.centro_nombre, alertas: 0 })
+      if (x.estado === 'riesgo' || x.estado === 'atencion') m.get(x.centro).alertas += 1
+    })
+    const pos = (c) => { const i = ORDEN_CENTROS.indexOf(c.centro); return i < 0 ? 99 : i }
+    return [...m.values()].sort((a, b) => pos(a) - pos(b) || b.alertas - a.alertas)
+  }, [datos.proyMateriales])
+  const centrosNombre = useMemo(() => Object.fromEntries(centros.map((c) => [c.centro, c.nombre])), [centros])
   const diasTrabado = datos.parametros.find((p) => p.clave === 'dias_trabado')?.valor
   const limiteAlcanzado = CON_LIMITE.filter((k) => datos[k].length >= LIMITE)
 
   // Búsqueda global: material, descripción, familia, equipo
   const f = useMemo(() => {
     const q = busqueda.trim()
-    if (!q) return { materiales: datos.materiales, familias: datos.familias, pendientes: datos.pendientes }
+    if (!q) {
+      return { familias: datos.familias, pendientes: datos.pendientes,
+        proyMateriales: datos.proyMateriales, proyEquipos: datos.proyEquipos }
+    }
     const famPorEquipo = new Set(datos.familias.filter((x) => coincide(q, x.familia, x.equipos_lista)).map((x) => x.familia))
+    const matPorEquipo = new Set(datos.proyDemanda.filter((d) => coincide(q, d.equipo)).map((d) => `${d.centro}|${d.material}`))
     return {
-      materiales: datos.materiales.filter((m) => coincide(q, m.material, m.descripcion)
-        || listaFamilias(m.familias_lista).some((fam) => famPorEquipo.has(fam))),
+      proyMateriales: datos.proyMateriales.filter((m) => coincide(q, m.material, m.descripcion)
+        || matPorEquipo.has(`${m.centro}|${m.material}`)),
+      proyEquipos: datos.proyEquipos.filter((e) => coincide(q, e.equipo, e.familia, e.ubicacion)),
       familias: datos.familias.filter((x) => famPorEquipo.has(x.familia)
         || datos.kit.some((k) => k.familia === x.familia && coincide(q, k.material))),
       pendientes: datos.pendientes.filter((p) => coincide(q, p.equipo, p.familia, p.orden, p.materiales)),
@@ -120,8 +175,12 @@ export default function ModuloRepuestos({ onVolver }) {
           <button style={s.boton} onClick={onVolver} aria-label="Volver">←</button>
           <div style={{ flex: 1, minWidth: 180 }}>
             <h2 style={{ margin: 0, fontSize: 20 }}>Repuestos</h2>
-            <Sello r={r} ahora={cargadoEn} />
+            <Sello r={r} ahora={cargadoEn} proy={proy} />
           </div>
+          <button style={{ ...s.boton, fontSize: 14 }} onClick={recalcular} disabled={recalculando || cargando}
+            title="Vuelve a calcular la proyección con los datos de hoy (~5 s)">
+            {recalculando ? 'Recalculando…' : 'Recalcular proyección'}
+          </button>
           <button style={{ ...s.boton, color: C.azul, fontWeight: 600 }} onClick={cargar} disabled={cargando}>
             {cargando ? 'Cargando…' : '↻ Refrescar'}
           </button>
@@ -142,8 +201,9 @@ export default function ModuloRepuestos({ onVolver }) {
         <div style={{ ...s.barra, position: escritorio ? 'sticky' : 'static' }}>
           <div style={s.tabs}>
             {TABS.map(([id, label]) => {
-              const n = id === 'materiales' ? r && r.materiales_riesgo + r.materiales_atencion
-                : id === 'familias' ? r?.familias_con_kit : r?.pendientes_trabado
+              const n = id === 'materiales' ? centros.find((c) => c.centro === centro)?.alertas
+                : id === 'equipos' ? datos.proyEquipos.filter((e) => Number(e.mantenimientos) > 0).length
+                  : id === 'familias' ? r?.familias_con_kit : r?.pendientes_trabado
               return (
                 <button key={id} style={s.tab(tab === id)} onClick={() => setTab(id)}>
                   {label}{n != null ? ` · ${num(n, 0)}` : ''}
@@ -151,10 +211,10 @@ export default function ModuloRepuestos({ onVolver }) {
               )
             })}
           </div>
-          <input style={s.input} placeholder="Buscar material, descripción, familia o equipo…" value={busqueda}
+          <input style={s.input} placeholder="Buscar material, descripción, familia, equipo u obra…" value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)} />
           <div style={{ ...s.meta, fontSize: 11, marginTop: 4 }}>
-            Contadores de pestañas: materiales en riesgo + atención · familias con kit · mantenimientos trabados.
+            Contadores de pestañas: materiales en riesgo + atención del centro elegido · equipos con mantenimiento en los próximos {horizonte || '—'} días · familias con kit · mantenimientos trabados.
           </div>
         </div>
 
@@ -164,7 +224,13 @@ export default function ModuloRepuestos({ onVolver }) {
 
         {cargando && !r ? <div style={s.vacio}>⏳ Cargando…</div> : (
           <>
-            {tab === 'materiales' && <TablaMateriales filas={f.materiales} onFamilia={setFamiliaAbierta} />}
+            {tab === 'materiales' && (
+              <TablaProyeccion filas={f.proyMateriales} demanda={datos.proyDemanda} equipos={datos.proyEquipos}
+                centros={centros} centro={centro} onCentro={setCentro} horizonte={horizonte} />
+            )}
+            {tab === 'equipos' && (
+              <TablaEquipos filas={f.proyEquipos} horizonte={horizonte} centrosNombre={centrosNombre} />
+            )}
             {tab === 'familias' && (
               <TablaFamilias filas={f.familias} equiposSinFamilia={r?.equipos_sin_familia} onFamilia={setFamiliaAbierta} />
             )}
