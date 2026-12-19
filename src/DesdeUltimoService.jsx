@@ -8,7 +8,7 @@ import ServicesEquipoModal from './ServicesEquipoModal.jsx'
 // Equipos que trabajan (carga de combustible o uso en rastreo en 6 meses, o mantenimiento cargado)
 // con el último mantenimiento (ficha de mantenimiento cargada en la inspección) y el trabajo
 // desde entonces por tres fuentes, para que la encargada de preventivo compare y decida:
-//   · por contador: última carga de combustible − contador del mantenimiento
+//   · por combustible: contador físico de la última carga válida − contador del mantenimiento (19/12/2026)
 //   · por rastreo (Monitor): horas de marcha, ralentí y km sumados desde el día siguiente al mantenimiento
 //   · por parte diario (Jotform): último contador válido de los partes − contador del mantenimiento
 // Con período de mantenimiento cargado (Gestión de Equipos) muestra cuánto falta / cuánto se pasó.
@@ -147,6 +147,13 @@ function AvisoContador({ est, onAbrir }) {
         </button>
       )}
       {est.ultimo_cambio && <div style={{ ...s.sub, color: '#075985' }}>contador cambiado el {fechaCorta(est.ultimo_cambio)}</div>}
+      {est.comb_rechazo && (
+        // 19/12/2026: la última carga de combustible quedó rechazada (supabase/lectura_combustible.sql)
+        <div><span title={`Carga del ${fechaCorta(est.comb_rechazo_fecha)}: ${num(est.comb_rechazo_fisico, 1)} ${est.comb_rechazo_unidad}. Lectura anterior: ${num(est.comb_rechazo_anterior, 1)} ${est.comb_rechazo_unidad} (${fechaCorta(est.comb_rechazo_anterior_fecha)}). No se usa; si llegan 3 cargas seguidas coherentes pasan a ser la referencia.`}
+          style={{ background: C.rojoBg, color: C.rojo, borderRadius: 6, padding: '1px 6px', fontSize: 11, fontWeight: 600, display: 'inline-block', marginTop: 3 }}>
+          combustible rechazado: {est.comb_rechazo === 'baja' ? 'bajó' : 'salto'}
+        </span></div>
+      )}
     </>
   )
 }
@@ -317,7 +324,7 @@ export default function DesdeUltimoService({ onVolver }) {
 
         <p style={{ color: C.gris, fontSize: 13, marginTop: 0 }}>
           El último mantenimiento sale de la ficha de mantenimiento de las inspecciones o de la carga en Gestión de Equipos (🔧 Mantenimiento). El trabajo desde entonces se muestra
-          por tres fuentes para comparar: <b>por combustible</b> (horómetro de la última carga de combustible SAP menos el de la carga más cercana al mantenimiento, ±7 días; si no hay, última carga menos el contador del mantenimiento),{' '}
+          por tres fuentes para comparar: <b>por combustible</b> (contador físico de la última carga de combustible válida menos el contador del mantenimiento; las cargas sin contador físico, antes del 18/12/2026, usan la diferencia con la carga más cercana al mantenimiento, ±7 días),{' '}
           <b>por rastreo</b> (horas de motor y km de Monitor desde el día siguiente al mantenimiento) y{' '}
           <b>por parte diario</b> (último contador válido de los partes de Jotform menos el contador del mantenimiento).
         </p>

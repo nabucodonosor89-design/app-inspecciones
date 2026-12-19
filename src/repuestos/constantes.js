@@ -100,7 +100,7 @@ export const METODOS = [
 ]
 export const METODO = Object.fromEntries(METODOS.map((m) => [m.id, m]))
 
-export const FUENTE = { parte: 'parte', gps: 'GPS', JD: 'JD', CAT: 'CAT', telemetria: 'telemetría' }
+export const FUENTE = { parte: 'parte', combustible: 'combustible', 'parte/combustible': 'parte/combustible', gps: 'GPS', JD: 'JD', CAT: 'CAT', telemetria: 'telemetría' }
 
 // "Complejo Logístico-Ypané" → "1002 · Ypané"
 export function nombreCentro(centro, nombre) {

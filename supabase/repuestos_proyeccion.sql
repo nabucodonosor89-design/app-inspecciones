@@ -399,3 +399,25 @@ grant select on public.v_rep_proy_equipos, public.v_rep_proy_demanda, public.v_r
 select cron.schedule('rep_proyeccion_refresco', '40 10,16 * * *', $$select public.rep_proy_refrescar()$$);
 
 select public.rep_proy_refrescar();
+
+-- ------------------------------------------------------------
+-- 15/12/2026 13:50 — v_rep_resumen daba timeout en la app (57014): recalculaba rep.materiales 4 veces
+-- y rep.pendientes 3 (~7,4 s medido; con las consultas en paralelo de la pantalla pasaba los 8 s).
+-- Ahora cada fuente se calcula una sola vez (~2 s). Mismas columnas y mismo resultado.
+-- ------------------------------------------------------------
+create or replace view public.v_rep_resumen as
+with m as materialized (select estado from rep.materiales),
+pe as materialized (select lectura from rep.pendientes)
+select (select count(*) from m where estado = 'riesgo') as materiales_riesgo,
+       (select count(*) from m where estado = 'atencion') as materiales_atencion,
+       (select count(*) from m where estado = 'ok') as materiales_ok,
+       (select count(*) from m where estado = 'sin_consumo') as materiales_sin_consumo,
+       (select count(distinct kit.familia) from rep.kit) as familias_con_kit,
+       (select count(*) from rep.equipos where equipos.familia is null) as equipos_sin_familia,
+       (select count(*) from pe where lectura = 'trabado') as pendientes_trabado,
+       (select count(*) from pe where lectura = 'en_curso') as pendientes_en_curso,
+       (select count(*) from pe where lectura = 'cerrada_sin_consumo') as pendientes_cerrada_sin_consumo,
+       (select max(s.a_fecha) from public.sap_stock s where s.centro = (select centro from rep.par)) as corte_stock_ypane,
+       (select max(sap_ingestas.procesado_en) from public.sap_ingestas where sap_ingestas.fuente = 'trabajo') as ordenes_procesado_en,
+       (select max(sap_ingestas.procesado_en) from public.sap_ingestas where sap_ingestas.fuente = 'reservas') as reservas_procesado_en
+where (select public.corr_usuario_activo());

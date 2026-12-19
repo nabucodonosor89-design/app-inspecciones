@@ -27,7 +27,7 @@ const s = {
 const PAGINA = 1000
 const num = (v, dec = 1) => (v == null ? '—' : Number(v).toLocaleString('es-PY', { maximumFractionDigits: dec }))
 const fecha = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '—')
-const FUENTE_LECTURA = { parte: 'parte', jd: 'JD', cat: 'CAT' }
+const FUENTE_LECTURA = { parte: 'parte', combustible: 'combustible', jd: 'JD', cat: 'CAT' }
 
 function textoMotivo(d) {
   if (d.motivo === 'programado') return 'Programado'

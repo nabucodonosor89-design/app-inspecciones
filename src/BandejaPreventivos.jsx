@@ -87,7 +87,7 @@ function ChipJ({ r, onLectura }) {
     <>
       <span style={{ ...s.chip, ...COLOR[c] }}>{Number(r.j) < 0 ? `pasado ${num(-r.j, 1)} ${u}` : `falta ${num(r.j, 1)} ${u}`}</span>{lapiz}
       <div style={s.sub}>
-        {r.j_fuente === 'manual' ? <b style={{ color: C.violeta }}>manual</b> : r.j_fuente === 'combustible' ? 'combustible (desde mtto)' : r.j_fuente} · {num(r.lectura, 1)} al {fechaCorta(r.lectura_fecha)}
+        {r.j_fuente === 'manual' ? <b style={{ color: C.violeta }}>manual</b> : r.j_fuente === 'combustible_desde_mtto' ? 'combustible (desde mtto)' : r.j_fuente} · {num(r.lectura, 1)} al {fechaCorta(r.lectura_fecha)}
       </div>
     </>
   )
@@ -110,6 +110,16 @@ function CeldaProximo({ r, onEditar }) {
   )
 }
 
+// Lectura de combustible rechazada (19/12/2026, supabase/lectura_combustible.sql): la última carga del equipo
+// trae un contador que baja o sube más de lo posible (24 h / 1.500 km por día) respecto de la lectura anterior.
+function AvisoCombustible({ est }) {
+  if (!est || !est.comb_rechazo) return null
+  const u = est.comb_rechazo_unidad === 'km' ? 'km' : 'h'
+  const txt = est.comb_rechazo === 'baja' ? 'bajó' : 'salto'
+  const title = `Carga del ${fechaCorta(est.comb_rechazo_fecha)}: ${num(est.comb_rechazo_fisico, 1)} ${u}. Lectura anterior: ${num(est.comb_rechazo_anterior, 1)} ${u} (${fechaCorta(est.comb_rechazo_anterior_fecha)}). No se usa; si llegan 3 cargas seguidas coherentes pasan a ser la referencia (p. ej. cambio de horómetro sin registrar).`
+  return <div><span title={title} style={{ ...s.badge, background: C.rojoBg, color: C.rojo }}>combustible rechazado: {txt}</span></div>
+}
+
 function CeldaUltimo({ r, onMantenimiento, est }) {
   const llave = onMantenimiento && <button style={btnMini} onClick={onMantenimiento} title="Cargar o corregir el último mantenimiento del equipo">🔧</button>
   // Nuevo contador: salto sin registrar en los partes / cambio ya registrado
@@ -120,6 +130,7 @@ function CeldaUltimo({ r, onMantenimiento, est }) {
           style={{ ...s.badge, border: 'none', background: C.ambarBg, color: C.ambar, cursor: 'pointer' }}>¿cambio de contador?</button></div>
       )}
       {est.ultimo_cambio && <div style={{ ...s.sub, color: '#075985' }}>contador cambiado el {fechaCorta(est.ultimo_cambio)}</div>}
+      <AvisoCombustible est={est} />
     </>
   )
   if (!r.srv_fecha) return <span style={{ color: C.gris, fontSize: 12 }}>sin dato{llave}{aviso}</span>

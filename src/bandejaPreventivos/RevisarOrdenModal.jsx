@@ -107,7 +107,7 @@ export default function RevisarOrdenModal({ fila, estadoInicial, onCerrar, onGua
         <div style={{ background: '#f9fafb', borderRadius: 8, padding: '8px 10px', marginTop: 10, fontSize: 13 }}>
           Sugerido: <b>{ESTADO_TXT[fila.estado_sugerido] || 'sin sugerencia'}</b>
           {fila.motivo ? <span style={{ color: '#6b7280' }}> ({fila.motivo})</span> : null}
-          {fila.j != null && <> · {Number(fila.j) < 0 ? `pasado ${num(-fila.j)} ${u}` : `falta ${num(fila.j)} ${u}`} ({fila.j_fuente})</>}
+          {fila.j != null && <> · {Number(fila.j) < 0 ? `pasado ${num(-fila.j)} ${u}` : `falta ${num(fila.j)} ${u}`} ({fila.j_fuente === 'combustible_desde_mtto' ? 'combustible (desde mtto)' : fila.j_fuente})</>}
         </div>
 
         <SeccionReservas orden={fila.orden} resumen={fila.reservas} />
